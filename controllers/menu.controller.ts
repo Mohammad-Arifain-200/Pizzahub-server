@@ -1,22 +1,24 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { getDb } from '../config/db.js';
-import { ALLOWED_CATEGORIES, asSafeString, escapeRegex } from '../validators/schemas.js';
+import { ALLOWED_CATEGORIES, asSafeString } from '../validators/schemas.js';
 
 export async function listPublicMenu(req: Request, res: Response) {
   const db = getDb();
-  const search = asSafeString(req.query.search, 120);
+  const search = asSafeString(req.query.search, 120).toLowerCase();
   const category = asSafeString(req.query.category, 80);
-  const location = asSafeString(req.query.location, 80);
+  const location = asSafeString(req.query.location, 80).toLowerCase();
   const sort = asSafeString(req.query.sort, 30) || 'featured';
   const pageRaw = Number(req.query.page);
   const limitRaw = Number(req.query.limit);
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
   const limit = Number.isFinite(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? Math.floor(limitRaw) : 50;
 
-  // All approved items for category counts & location list
-  const allApproved = await db.menuItems.findAll({ status: 'approved' });
-  const allReviews = await db.reviews.findAll();
+  // All approved items and reviews fetched in parallel once
+  const [allApproved, allReviews] = await Promise.all([
+    db.menuItems.findAll({ status: 'approved' }),
+    db.reviews.findAll(),
+  ]);
 
   const ratingSum = new Map<string, { sum: number; count: number }>();
   for (const rev of allReviews) {
@@ -38,25 +40,15 @@ export async function listPublicMenu(req: Request, res: Response) {
 
   const locations = Array.from(new Set(allApproved.map((m) => m.location)));
 
-  const filter: Record<string, unknown> = { status: 'approved' };
-  if (category && category !== 'All') {
-    filter.category = category;
-  }
-  if (location && location !== 'All') {
-    filter.location = { $regex: `^${escapeRegex(location)}$`, $options: 'i' };
-  }
-  if (search) {
-    const safePattern = escapeRegex(search);
-    filter.$or = [
-      { itemName: { $regex: safePattern, $options: 'i' } },
-      { vendorName: { $regex: safePattern, $options: 'i' } },
-      { description: { $regex: safePattern, $options: 'i' } },
-      { category: { $regex: safePattern, $options: 'i' } },
-      { location: { $regex: safePattern, $options: 'i' } },
-    ];
-  }
-
-  let matched = await db.menuItems.findAll(filter);
+  const matched = allApproved.filter((m) => {
+    if (category && category !== 'All' && m.category !== category) return false;
+    if (location && location !== 'all' && m.location.toLowerCase() !== location) return false;
+    if (search) {
+      const hay = `${m.itemName} ${m.vendorName} ${m.description} ${m.category} ${m.location}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
 
   if (sort === 'price_asc' || sort === 'price-asc') {
     matched.sort((a, b) => a.price - b.price);
@@ -82,6 +74,7 @@ export async function listPublicMenu(req: Request, res: Response) {
     reviewCount: ratingSum.get(item.id)?.count ?? 0,
   }));
 
+  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
   return res.json({
     items,
     total,
@@ -120,6 +113,7 @@ export async function getMenuItemDetails(req: Request, res: Response) {
 export async function listAllReviews(_req: Request, res: Response) {
   const db = getDb();
   const reviews = await db.reviews.findAll({}, { createdAt: -1 });
+  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
   return res.json({ reviews });
 }
 
