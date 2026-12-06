@@ -21,13 +21,20 @@ import {
 import { updateProfile } from './controllers/auth.controller.js';
 
 let cachedApp: Express | null = null;
+let isReady = false;
 let readyPromise: Promise<void> | null = null;
 
 async function ensureReady(): Promise<void> {
+  if (isReady) return;
   if (!readyPromise) {
     readyPromise = (async () => {
       await connectDatabase();
-      await ensureSeedData();
+      // Production-e bar bar seed check korar dorkar nai;
+      // proyojon hole local-e `npm run seed` ekbar chalaben
+      if (process.env.AUTO_SEED === 'true') {
+        await ensureSeedData();
+      }
+      isReady = true;
     })().finally(() => {
       readyPromise = null;
     });
@@ -40,7 +47,7 @@ function buildExpressAppSync(): Express {
   app.set('trust proxy', 1);
   app.use(corsMiddleware);
 
-  // Ensure DB connection (with memory-mode retry cooldown) & idempotent seeding before any route
+  // Ensure DB connection (with memory-mode retry cooldown) & optional seeding before any route
   app.use(async (_req: Request, _res: Response, next: NextFunction) => {
     try {
       await ensureReady();
