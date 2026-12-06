@@ -241,26 +241,6 @@ async function doConnectDatabase(): Promise<DatabaseCollections> {
       const mongoDb = client.db(env.MONGODB_DB_NAME);
       await mongoDb.command({ ping: 1 });
 
-      // Ensure MongoDB indexes without failing startup if an index already exists
-      await Promise.allSettled([
-        mongoDb.collection('users').createIndex({ id: 1 }, { unique: true }),
-        mongoDb.collection('users').createIndex({ email: 1 }, { unique: true }),
-        mongoDb.collection('menuItems').createIndex({ id: 1 }, { unique: true }),
-        mongoDb.collection('menuItems').createIndex({ status: 1, category: 1, location: 1 }),
-        mongoDb.collection('menuItems').createIndex({ vendorId: 1 }),
-        mongoDb.collection('menuItems').createIndex({ price: 1 }),
-        mongoDb.collection('menuItems').createIndex({ createdAt: -1 }),
-        mongoDb.collection('orders').createIndex({ id: 1 }, { unique: true }),
-        mongoDb.collection('orders').createIndex({ customerId: 1, createdAt: -1 }),
-        mongoDb.collection('orders').createIndex({ vendorId: 1, createdAt: -1 }),
-        mongoDb.collection('transactions').createIndex({ stripeSessionId: 1 }, { unique: true }),
-        mongoDb.collection('transactions').createIndex({ vendorId: 1, createdAt: -1 }),
-        mongoDb.collection('reviews').createIndex({ itemId: 1, createdAt: -1 }),
-        mongoDb.collection('favorites').createIndex({ userId: 1 }, { unique: true }),
-        mongoDb.collection('checkoutSessions').createIndex({ id: 1 }, { unique: true }),
-        mongoDb.collection('systemMeta').createIndex({ key: 1 }, { unique: true }),
-      ]);
-
       if (mongoClient && mongoClient !== client) {
         await mongoClient.close().catch(() => {});
       }
@@ -284,7 +264,7 @@ async function doConnectDatabase(): Promise<DatabaseCollections> {
           mongoDb.collection<SystemMetaDoc>('systemMeta')
         ),
       };
-      console.log(`Connected to MongoDB database "${env.MONGODB_DB_NAME}" with indexes verified.`);
+      console.log(`Connected to MongoDB database "${env.MONGODB_DB_NAME}".`);
       return dbInstance;
     } catch (err) {
       await client.close().catch(() => {});
